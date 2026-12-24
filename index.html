@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dosk.-25 | لوحة الأوامر</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #131722;
+      --panel-2: #191f2e;
+      --text: #e8ecf5;
+      --muted: #9aa5be;
+      --accent: #4f8cff;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --border: #262e42;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; display: grid; gap: 14px; }
+    header {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title { font-weight: 700; font-size: 1.05rem; }
+    .endpoint { display: flex; gap: 8px; flex: 1; min-width: 240px; }
+    input, select, button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.92rem;
+    }
+    input { flex: 1; direction: ltr; text-align: left; }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button:hover { filter: brightness(1.08); }
+    .grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 14px; }
+    @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    .card h3 { margin: 0; font-size: 0.98rem; color: var(--muted); }
+    .cmds { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+    .cmd-btn { text-align: right; display: grid; gap: 2px; }
+    .cmd-btn small { color: var(--muted); font-weight: 400; direction: ltr; text-align: left; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .log {
+      background: #07090d;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      min-height: 260px;
+      max-height: 420px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.84rem;
+      line-height: 1.55;
+      direction: ltr;
+      text-align: left;
+      white-space: pre-wrap;
+    }
+    .pill { font-size: 0.78rem; padding: 3px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="title">⚜︎ Dosk.-25 — واجهة الأوامر</div>
+        <span class="pill" id="statusPill">وضع محلي (بدون إرسال فعلي)</span>
+      </div>
+      <div class="endpoint">
+        <input id="apiUrl" value="http://127.0.0.1:8080/api/cmd" placeholder="رابط الخادم أو Endpoint" />
+        <button id="toggleDryRun">محاكاة: تشغيل</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h3>الأوامر السريعة (عدّلها من COMMANDS)</h3>
+        <div class="cmds" id="cmdsList"></div>
+
+        <h3>إضافة أمر جديد مؤقتاً من الواجهة</h3>
+        <div class="form-row">
+          <input id="newLabel" placeholder="اسم الأمر (مثال: فحص الحالة)" style="direction: rtl; text-align: right;" />
+          <input id="newAction" placeholder="المسار أو الأمر (مثال: /status)" />
+        </div>
+        <div class="form-row">
+          <select id="newMethod">
+            <option value="POST">POST</option>
+            <option value="GET">GET</option>
+          </select>
+          <button class="primary" id="addCmdBtn">+ إضافة أمر</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3>سجل التنفيذ</h3>
+          <button id="clearLogBtn">مسح</button>
+        </div>
+        <div class="log" id="logBox"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    // أضف أو عدّل أوامرك هنا مباشرة
+    const COMMANDS = [
+      { id: "status", label: "فحص الحالة", method: "GET", path: "/status", body: {} },
+      { id: "reload", label: "إعادة تحميل", method: "POST", path: "/reload", body: { target: "all" } },
+      { id: "ping", label: "اختبار الاتصال", method: "GET", path: "/ping", body: {} }
+    ];
+
+    let dryRun = true;
+    const cmdsList = document.getElementById("cmdsList");
+    const logBox = document.getElementById("logBox");
+    const statusPill = document.getElementById("statusPill");
+    const toggleDryRunBtn = document.getElementById("toggleDryRun");
+
+    function log(msg) {
+      const time = new Date().toLocaleTimeString("en-GB");
+      logBox.textContent += `[${time}] ${msg}\n`;
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function renderCommands() {
+      cmdsList.innerHTML = "";
+      COMMANDS.forEach((cmd) => {
+        const btn = document.createElement("button");
+        btn.className = "cmd-btn";
+        btn.innerHTML = `<span>${cmd.label}</span><small>${cmd.method} ${cmd.path}</small>`;
+        btn.onclick = () => runCommand(cmd);
+        cmdsList.appendChild(btn);
+      });
+    }
+
+    async function runCommand(cmd) {
+      const base = document.getElementById("apiUrl").value.replace(/\/+$/, "");
+      const url = `${base}${cmd.path.startsWith("/") ? "" : "/"}${cmd.path}`;
+
+      if (dryRun) {
+        log(`DRY-RUN -> ${cmd.method} ${url} | payload=${JSON.stringify(cmd.body || {})}`);
+        return;
+      }
+
+      try {
+        const opts = { method: cmd.method };
+        if (cmd.method !== "GET") {
+          opts.headers = { "Content-Type": "application/json" };
+          opts.body = JSON.stringify(cmd.body || {});
+        }
+        const res = await fetch(url, opts);
+        const text = await res.text();
+        log(`OK (${res.status}) ${cmd.method} ${url} -> ${text}`);
+      } catch (err) {
+        log(`ERR ${cmd.method} ${url} -> ${err.message}`);
+      }
+    }
+
+    document.getElementById("addCmdBtn").onclick = () => {
+      const label = document.getElementById("newLabel").value.trim();
+      const path = document.getElementById("newAction").value.trim();
+      const method = document.getElementById("newMethod").value;
+      if (!label || !path) return;
+      COMMANDS.push({ id: String(Date.now()), label, method, path, body: {} });
+      renderCommands();
+      log(`ADDED -> ${label} (${method} ${path})`);
+      document.getElementById("newLabel").value = "";
+      document.getElementById("newAction").value = "";
+    };
+
+    toggleDryRunBtn.onclick = () => {
+      dryRun = !dryRun;
+      toggleDryRunBtn.textContent = dryRun ? "محاكاة: تشغيل" : "إرسال فعلي: مفعل";
+      statusPill.textContent = dryRun ? "وضع محلي (بدون إرسال فعلي)" : "متصل بالخادم";
+      log(`MODE -> ${dryRun ? "dry-run" : "live"}`);
+    };
+
+    document.getElementById("clearLogBtn").onclick = () => {
+      logBox.textContent = "";
+    };
+
+    renderCommands();
+    log("Ready. Edit COMMANDS in index.html to persist your commands.");
+  </script>
+</body>
+</html>
